@@ -1,0 +1,86 @@
+#!/Users/vgmlok/ansible-venv/bin/ansible-playbook
+
+- name: Loops in Ansible Playbook Part I
+  hosts: all
+  remote_user: ec2-user
+  become: 'yes'
+  become_user: root
+
+  vars:
+    alpha: [ 'a', 'b', 'c', 'd' ]
+    numbers:  [ 1, 2, 3, 4 ]
+
+  tasks:
+    
+    # Get existing users before creation
+    - name: Get existing users before creation
+      getent:
+        database: passwd
+
+    - name: Save the existing user list
+      set_fact:
+        users_before: "{{ ansible_facts.getent_passwd.keys() | list }}"
+    
+    # Check if the required groups exist, if not create them
+    - name: Ensure required groups exist
+      group:
+        name: "{{ item }}"
+        state: present
+      with_items:
+        - dba
+        - osoper
+        - oinstall
+        - ftp
+        - mail
+
+    # Add Multiple User's in one go
+    - name: add several users in one go
+      user:
+        name: "{{ item }}"
+        state: present
+        groups: "mail"
+      with_items:
+        - testuser1
+        - testuser2
+        - testuser3
+        - testuser4
+        - testuser5
+    
+
+    - name: add several users
+      user:
+        name: "{{ item.name }}"
+        state: present
+        groups: "{{ item.groups }}"
+      with_items:
+        - { name: 'testuser6', groups: 'dba' }
+        - { name: 'testuser7', groups: 'oinstall' }
+        - { name: 'testuser8', groups: 'ftp' }
+        - { name: 'testuser9', groups: 'mail' }
+    
+
+    - name: Loop Over Set of Collection variable
+      debug:
+        msg: "{{ item.0 }} and {{ item.1 }}"
+      with_together:
+        - "{{ alpha }}"
+        - "{{ numbers }}"
+    
+    # Verify the newly created users
+    - name: Get users after creation
+      getent:
+        database: passwd
+
+    - name: List the newly created users
+      debug:
+        msg: "{{ ansible_facts.getent_passwd.keys() | list | difference(users_before) }}"
+
+    # List all test users
+    - name: List all test users
+      shell: "getent passwd | grep '^testuser' | cut -d: -f1"
+      register: test_users
+      changed_when: false
+
+    - name: Show test users
+      debug:
+        var: test_users.stdout_lines
