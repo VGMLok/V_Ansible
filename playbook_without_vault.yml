@@ -1,0 +1,13 @@
+#!/Users/vgmlok/ansible-venv/bin/ansible-playbook
+
+- name: Playbook without vault
+  hosts: localhost
+
+  vars:
+      db_username: mvivek
+      db_password: myDatabasePassword
+
+  tasks:
+    - name: Print the username and password
+      debug:
+        msg: "This is a playbook without vault. The username is {{ db_username }} and the password is {{ db_password }}"
