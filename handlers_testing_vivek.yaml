@@ -1,0 +1,23 @@
+#!/Users/vgmlok/ansible-venv/bin/ansible-playbook
+
+- name: Installing WebServer
+  hosts: all
+  remote_user: ec2-user
+  become: 'yes'
+  become_user: root
+  vars:
+    ansible_python_interpreter: /usr/bin/python3.9
+
+  tasks:
+    - name: Ensure Apache is at the Latest Version
+      yum:
+        name: httpd
+        state: present
+      register: httpd_installation_status
+
+
+    - name: Ensure Apache is Running
+      service:
+        name: httpd
+        state: started
+      when: httpd_installation_status.changed == True
