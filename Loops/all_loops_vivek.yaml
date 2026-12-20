@@ -1,0 +1,240 @@
+#!/Users/vgmlok/ansible-venv/bin/ansible-playbook
+---
+- name: All Ansible Loops in One Playbook
+  hosts: all
+  remote_user: ec2-user
+  become: true
+
+  vars:
+    alpha: ['a', 'b', 'c', 'd']
+    numbers: [1, 2, 3, 4]
+    nested_list: [['a', 'b'], ['c', ['d', 'e']]]
+    packages: ['gettext-devel', 'openssl-devel', 'perl-CPAN', 'perl-devel', 'zlib-devel', 'unzip', 'git', 'wget']
+    remove_demo: ['gettext-devel', 'perl-CPAN']
+    required_groups: ['dba', 'osoper', 'oinstall', 'ftp', 'mail']
+    user_groups:
+      - { name: testuser6, groups: dba }
+      - { name: testuser7, groups: oinstall }
+      - { name: testuser8, groups: ftp }
+      - { name: testuser9, groups: mail }
+    ports:
+      http: 80
+      https: 443
+      ssh: 22
+    teams:
+      - name: db_team
+        members: ['Vivek', 'Biplab', 'Rohit']
+      - name: app_team
+        members: ['Manita']
+    demo_dir: /tmp/loop_demo
+
+  tasks:
+    # ---------- Setup: demo files on the Mac (used by file-based loops) ----------
+    - name: Create demo directory on control node
+      file: { path: "{{ demo_dir }}", state: directory, mode: '0755' }
+      delegate_to: localhost
+      become: false
+      run_once: true
+      tags: [always]
+
+    - name: Create demo files on control node
+      copy: { dest: "{{ demo_dir }}/{{ item.file }}", content: "{{ item.text }}", mode: '0644' }
+      loop:
+        - { file: one.txt, text: "This is file one\n" }
+        - { file: two.txt, text: "This is file two\n" }
+        - { file: app.ini, text: "[servers]\nweb=apache\ndb=oracle\n" }
+      delegate_to: localhost
+      become: false
+      run_once: true
+      tags: [always]
+
+    # ---------- 1. Users and groups: loop / with_items ----------
+    - name: Get existing users before creation
+      getent: { database: passwd }
+      tags: [users]
+
+    - name: Save the existing user list
+      set_fact:
+        users_before: "{{ ansible_facts.getent_passwd.keys() | list }}"
+      tags: [users]
+
+    - name: "01 loop - ensure required groups exist"
+      group: { name: "{{ item }}", state: present }
+      loop: "{{ required_groups }}"
+      tags: [users]
+
+    - name: "02 with_items - add several users"
+      user: { name: "{{ item }}", state: present, groups: mail, append: true }
+      with_items: [testuser1, testuser2, testuser3, testuser4, testuser5]
+      tags: [users]
+
+    - name: "03 loop over dictionaries - users with their groups"
+      user: { name: "{{ item.name }}", state: present, groups: "{{ item.groups }}", append: true }
+      loop: "{{ user_groups }}"
+      tags: [users]
+
+    - name: Get users after creation
+      getent: { database: passwd }
+      tags: [users]
+
+    - name: List the newly created users
+      debug:
+        msg: "{{ ansible_facts.getent_passwd.keys() | list | difference(users_before) }}"
+      tags: [users]
+
+    # ---------- 2. List loops ----------
+    - name: "04 with_list - items are NOT flattened"
+      debug: { msg: "{{ item }}" }
+      with_list: "{{ nested_list }}"
+      tags: [basic]
+
+    - name: "05 flatten filter - flattens every level"
+      debug: { msg: "{{ item }}" }
+      loop: "{{ nested_list | flatten }}"
+      tags: [basic]
+
+    - name: "06 with_indexed_items - position and value"
+      debug: { msg: "At position {{ item.0 }} the value is {{ item.1 }}" }
+      with_indexed_items: "{{ alpha }}"
+      tags: [basic]
+
+    - name: "07 with_together - pair two lists"
+      debug: { msg: "{{ item.0 }} and {{ item.1 }}" }
+      with_together:
+        - "{{ alpha }}"
+        - "{{ numbers }}"
+      tags: [basic]
+
+    - name: "08 with_nested - every combination"
+      debug: { msg: "{{ item.0 }}{{ item.1 }}" }
+      with_nested:
+        - ['a', 'b']
+        - [1, 2]
+      tags: [basic]
+
+    # ---------- 3. Dictionary and structured data ----------
+    - name: "09 with_dict - key and value"
+      debug: { msg: "{{ item.key }} uses port {{ item.value }}" }
+      with_dict: "{{ ports }}"
+      tags: [data]
+
+    - name: "10 with_subelements - each member of each team"
+      debug: { msg: "{{ item.1 }} belongs to {{ item.0.name }}" }
+      with_subelements:
+        - "{{ teams }}"
+        - members
+      tags: [data]
+
+    # ---------- 4. Numbers and random ----------
+    - name: "11 with_sequence - generate numbers"
+      debug: { msg: "{{ item }}" }
+      with_sequence: start=1 end=10 stride=2 format=server%02d
+      tags: [numbers]
+
+    - name: "12 with_random_choice - pick one at random"
+      debug: { msg: "{{ item }}" }
+      with_random_choice:
+        - "Do meditation"
+        - "Do Yoga"
+        - "Do Exercise"
+        - "Drink Water"
+        - "Do Nothing"
+      tags: [numbers]
+
+    # ---------- 5. File based loops (all read from the Mac) ----------
+    - name: "13 with_file - content of each file"
+      debug: { msg: "{{ item }}" }
+      with_file:
+        - "{{ demo_dir }}/one.txt"
+        - "{{ demo_dir }}/two.txt"
+      tags: [files]
+
+    - name: "14 with_fileglob - files matching a pattern"
+      debug: { msg: "{{ item }}" }
+      with_fileglob: "{{ demo_dir }}/*.txt"
+      tags: [files]
+
+    - name: "15 with_first_found - first file that exists"
+      debug: { msg: "Using {{ item }}" }
+      with_first_found:
+        - "{{ demo_dir }}/missing.txt"
+        - "{{ demo_dir }}/two.txt"
+      tags: [files]
+
+    - name: "16 with_lines - each line of a command output"
+      debug: { msg: "{{ item }}" }
+      with_lines: "cat {{ demo_dir }}/one.txt {{ demo_dir }}/two.txt"
+      tags: [files]
+
+    - name: "17 with_ini - values from an INI file"
+      debug: { msg: "{{ item }}" }
+      with_ini: ".* section=servers file={{ demo_dir }}/app.ini re=true"
+      tags: [files]
+
+    # ---------- 6. Inventory ----------
+    - name: "18 with_inventory_hostnames - every host in the group"
+      debug: { msg: "{{ item }}" }
+      with_inventory_hostnames: all
+      run_once: true
+      tags: [inventory]
+
+    # ---------- 7. Loop control ----------
+    - name: "19 loop_control - label, index and pause"
+      debug: { msg: "User {{ idx + 1 }} is {{ account.name }}" }
+      loop: "{{ user_groups }}"
+      loop_control:
+        loop_var: account
+        index_var: idx
+        label: "{{ account.name }}"
+        pause: 1
+      tags: [control]
+
+    - name: "20 loop with when - even numbers only"
+      debug: { msg: "{{ item }} is even" }
+      loop: "{{ range(1, 11) | list }}"
+      when: item % 2 == 0
+      tags: [control]
+
+    - name: "21 register inside a loop"
+      command: "echo {{ item }}"
+      loop: "{{ alpha }}"
+      register: echo_result
+      changed_when: false
+      tags: [control]
+
+    - name: Show registered loop results
+      debug: { msg: "{{ echo_result.results | map(attribute='stdout') | list }}" }
+      tags: [control]
+
+    # ---------- 8. Packages ----------
+    - name: "22 loop - install multiple packages"
+      yum: { name: "{{ item }}", state: present }
+      loop: "{{ packages }}"
+      tags: [packages]
+
+    - name: "23 with_indexed_items - uninstall selected packages"
+      yum: { name: "{{ item.1 }}", state: absent }
+      with_indexed_items: "{{ remove_demo }}"
+      tags: [packages]
+
+    - name: Reinstall them in one transaction (faster than looping)
+      yum: { name: "{{ remove_demo }}", state: present }
+      tags: [packages]
+
+    # ---------- 9. Do-Until ----------
+    - name: Install Apache
+      yum: { name: httpd, state: present }
+      tags: [until]
+
+    - name: Start Apache
+      service: { name: httpd, state: started }
+      tags: [until]
+
+    - name: "24 until - retry until Apache reports active"
+      command: systemctl is-active httpd
+      register: result
+      until: result.stdout == "active"
+      retries: 10
+      delay: 4
+      changed_when: false
+      tags: [until]
